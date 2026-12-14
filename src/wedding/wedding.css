@@ -322,8 +322,6 @@ dialog::backdrop { background: #2e1a15bc; }
 .guest-form .select select { appearance: none; padding-right: 36px; }
 .guest-form input[type=time] { appearance: none; }
 .guest-form input:not([type=file]), .guest-form select { height: 46px; }
-.demo-notice { font-size: 14px; margin-bottom: 9px; }
-.demo-notice strong { color: var(--wine); }
 .upload, .attachment { display: flex; align-items: center; border-radius: 8px; font-size: 14px; }
 .upload {
   padding: 4px;
@@ -333,9 +331,11 @@ dialog::backdrop { background: #2e1a15bc; }
   gap: 8px;
   color: var(--muted);
 }
-.upload label, .upload button {
+.upload label {
   display: flex;
   align-items: center;
+  justify-content: center;
+  width: 100%;
   position: relative;
   min-height: 44px;
   font-weight: 600;

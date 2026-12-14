@@ -13,24 +13,6 @@ const indianTime = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true,
 })
 
-function sampleFile() {
-  const canvas = document.createElement('canvas')
-  canvas.width = 800
-  canvas.height = 480
-  const context = canvas.getContext('2d')!
-  context.fillStyle = '#fff9ef'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  context.strokeStyle = '#ba8b52'
-  context.strokeRect(20, 20, 760, 440)
-  context.textAlign = 'center'
-  context.fillStyle = '#692335'
-  context.font = '56px Georgia'
-  context.fillText('Kritika & Palash', 400, 205)
-  context.font = '24px sans-serif'
-  context.fillText('SAMPLE FILE  ·  NO PERSONAL DATA', 400, 290)
-  return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9))
-}
-
 export function GuestForm({ onExpired, onSignOut }: Props) {
   const [files, setFiles] = useState<Attachment[]>([])
   const [error, setError] = useState('')
@@ -47,18 +29,11 @@ export function GuestForm({ onExpired, onSignOut }: Props) {
   const position = saved.length + 1
   const disabled = busy || preparing
 
-  async function attach(selection: File[] | 'sample') {
+  async function attach(selection: File[]) {
     if (disabled) return
     setError('')
     setPreparing(true)
     try {
-      if (selection === 'sample') {
-        const sample = await sampleFile()
-        if (!sample) throw new Error('Couldn’t create a sample. Try uploading a sample photo.')
-        const file = new File([sample], 'sample.jpg', { type: 'image/jpeg' })
-        setFiles([{ file, label: file.name }])
-        return
-      }
       if (files.length + selection.length > 2) throw new Error('Choose up to two files for one ID.')
       const added: Attachment[] = []
       for (const file of selection) added.push({ label: file.name, file: await prepareDocument(file) })
@@ -80,7 +55,7 @@ export function GuestForm({ onExpired, onSignOut }: Props) {
       event.currentTarget.querySelector<HTMLButtonElement>('[data-start]')?.focus()
       return setMissingRange(true)
     }
-    if (!files.length) return setError('Attach a file or choose the sample file.')
+    if (!files.length) return setError('Please attach a photo ID file.')
     form.set('requestId', requestId)
     form.set('party', party || requestId)
     form.set('partySize', String(size))
@@ -197,7 +172,6 @@ export function GuestForm({ onExpired, onSignOut }: Props) {
             </span>
           </label>
           <div className="attachments">
-            <p className="demo-notice"><strong>Demo only.</strong> Please don’t upload a real ID.</p>
             {files.map(({ label }, i) => <div className="attachment" key={i}>
               <Icon name="file" size={18} /><span>{label}</span>
               <button type="button" aria-label={'Remove ' + label} onClick={() => {
@@ -217,7 +191,6 @@ export function GuestForm({ onExpired, onSignOut }: Props) {
                 <Icon name="upload" size={18} />
                 {preparing ? 'Preparing…' : files.length ? 'Add reverse side (optional)' : 'Upload file'}
               </label>
-              {!files.length && <><span>or</span><button type="button" onClick={() => attach('sample')}>Use sample file</button></>}
             </div>}
             {files.length < 2 && <p className="hint">Up to 2 files · Photos up to 12 MB compressed to 1 MB each · PDFs up to 1 MB each</p>}
           </div>
