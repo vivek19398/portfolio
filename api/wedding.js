@@ -37,6 +37,7 @@ async function initialize(starts, expires) {
   const env = process.env
   const storeId = env.BLOB_STORE_ID || env.BLOB_READ_WRITE_TOKEN_STORE_ID
   const token = env.BLOB_READ_WRITE_TOKEN_READ_WRITE_TOKEN
+  if (!storeId && !token && !env.BLOB_READ_WRITE_TOKEN) throw new Error('No store connected')
   const credentials = {
     ...(storeId && { storeId }),
     ...(token && !env.BLOB_READ_WRITE_TOKEN && { token }),
@@ -62,9 +63,13 @@ export default async function handler(req, res) {
     portal ??= initialize(starts, expires)
     const app = await portal
     return app.middleware(req, res)
-  } catch {
+  } catch (error) {
+    const message = error.message === 'No store connected' ? 'Connect a private Blob store to this project in Production.'
+      : /public store|private store|private storage required/i.test(error.message) ? 'A private Blob store is required.'
+      : /token|unauthorized|forbidden|access denied/i.test(error.message) ? 'Private storage authorization failed.'
+      : 'Private wedding storage is unavailable.'
     portal = undefined
     res.writeHead(503, { 'Content-Type': 'application/json' })
-    return res.end(JSON.stringify({ error: 'Private wedding storage is unavailable.' }))
+    return res.end(JSON.stringify({ error: message }))
   }
 }
