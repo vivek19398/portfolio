@@ -1,3 +1,7 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/weddingentry", "destination": "/wedding.html" },
+    { "source": "/weddingportal", "destination": "/wedding.html" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }
