@@ -7,7 +7,7 @@ import arrivalDates from '../src/wedding/arrivalDates.json' with { type: 'json' 
 
 const deriveKey = promisify(scrypt)
 const localCodes = {
-  guest: ['b0612bcd9837dcef29a62602d901c111', 'f7e2983901a0ed472a6ed845649d9e8710378a97e922d206060f41206a782ad6'],
+  guest: ['e83649598a67247c1c0795c1a8e05f4f', '7ff9cf59fba77ad7cef5627a61f3abda85c717dc331b290cddeaf88e73abcf7b'],
   admin: ['3ea6d62a4944bbef9de50ae8028bf945', '4bc4dd7ee9e5792e1706264832875f060d246c8e3beff0a039cd0107008cf9a0'],
 }
 const hour = 3600
