@@ -259,6 +259,7 @@ dialog::backdrop { background: #2e1a15bc; }
 .form-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .form-top h2 { font-size: 38px; }
 .form-top button { min-height: 44px; }
+.form-top .invitation { margin: 0; padding: 0; }
 .guest-form .intro { margin: 5px 0 22px; font-size: 14px; }
 .guest-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; min-width: 0; }
 .guest-form fieldset { display: grid; gap: 17px; }

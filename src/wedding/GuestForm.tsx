@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { Flourish, Icon, VenueMap } from './Details'
+import { Flourish, Icon, Invitation, VenueMap } from './Details'
 import { ArrivalTime } from './ArrivalTime'
 import arrivalDates from './arrivalDates.json'
 import { prepareDocument } from './prepareDocument'
 import { PortalError, weddingRequest } from './api'
 
-type Props = { onExpired: () => void; onSignOut: () => void }
+type Props = { onClosed: () => void }
 type Attachment = { file: File; label: string }
 const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' })
 const dayMonth = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
@@ -13,7 +13,7 @@ const indianTime = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true,
 })
 
-export function GuestForm({ onExpired, onSignOut }: Props) {
+export function GuestForm({ onClosed }: Props) {
   const [files, setFiles] = useState<Attachment[]>([])
   const [error, setError] = useState('')
   const [missingRange, setMissingRange] = useState(false)
@@ -78,16 +78,12 @@ export function GuestForm({ onExpired, onSignOut }: Props) {
       setFiles([])
       window.scrollTo(0, 0)
     } catch (e) {
-      if (e instanceof PortalError && [401, 410].includes(e.status)) return onExpired()
+      if (e instanceof PortalError && e.status === 410) return onClosed()
       setError(e instanceof PortalError ? e.message : 'We couldn’t confirm your registration. Please retry.')
     } finally {
       setBusy(false)
     }
   }
-
-  const signOut = <button type="button" className="text-button" onClick={onSignOut} disabled={busy}>
-    <Icon name="logout" size={16} />Sign out
-  </button>
 
   if (receipt) return (
     <section className="paper confirmation">
@@ -107,7 +103,7 @@ export function GuestForm({ onExpired, onSignOut }: Props) {
         setSame(true)
         setRequestId(crypto.randomUUID())
       }}>Register another guest<Icon name="arrow" /></button>
-      {signOut}
+      <Invitation />
     </section>
   )
 
@@ -115,7 +111,7 @@ export function GuestForm({ onExpired, onSignOut }: Props) {
     <section className="paper guest-form">
       <div className="form-top">
         <h2>Guest details</h2>
-        {signOut}
+        <Invitation />
       </div>
       <p className="intro">Register one adult at a time. Each guest needs their own ID.</p>
       <form key={requestId} onSubmit={submit}>

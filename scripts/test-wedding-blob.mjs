@@ -141,21 +141,13 @@ test('cloud wedding middleware end-to-end with simplified Blob store', async t =
   await new Promise((resolve, reject) => server.on('error', reject).listen(0, '127.0.0.1', resolve))
   const origin = 'http://127.0.0.1:' + server.address().port
 
-  // 1. Session check does not touch Blob storage at all
+  // 1. Guest session check is open without a password and does not touch Blob storage
   const sessRes = await fetch(origin + '/api/wedding?action=session&role=guest')
   assert.equal(sessRes.status, 200)
-  assert.deepEqual(await sessRes.json(), { authenticated: false, expiresAt: new Date(expires).toISOString() })
+  assert.deepEqual(await sessRes.json(), { authenticated: true, expiresAt: new Date(expires).toISOString() })
   assert.equal(objects.size, 0)
 
-  // 2. Guest login + submit multipart entry
-  const gLogin = await fetch(origin + '/api/wedding?action=login', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', origin },
-    body: JSON.stringify({ role: 'guest', password: 'guest-pass' }),
-  })
-  assert.equal(gLogin.status, 200)
-  const guestCookie = gLogin.headers.get('set-cookie').split(';')[0]
-
+  // 2. Submit multipart entry directly without guest login
   const id = randomUUID()
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9])
   const form = new FormData()
@@ -168,13 +160,16 @@ test('cloud wedding middleware end-to-end with simplified Blob store', async t =
 
   const subRes = await fetch(origin + '/api/wedding?action=submit', {
     method: 'POST',
-    headers: { cookie: guestCookie, origin },
+    headers: { origin },
     body: form,
   })
   assert.equal(subRes.status, 200)
   assert.deepEqual(await subRes.json(), { id })
 
-  // 3. Admin login + list entries + download ID document
+  // 3. Hospitality desk and documents remain protected by admin password
+  assert.equal((await fetch(origin + '/api/wedding?action=entries')).status, 401)
+  assert.equal((await fetch(origin + `/api/wedding?action=document&id=${id}&page=0`)).status, 401)
+
   const aLogin = await fetch(origin + '/api/wedding?action=login', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin },

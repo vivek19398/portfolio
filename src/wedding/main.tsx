@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useState, type FormEvent } from 're
 import { createRoot } from 'react-dom/client'
 import { Desk } from './Desk'
 import { GuestForm } from './GuestForm'
-import { Flourish, Heading, Icon, Invitation } from './Details'
+import { Flourish, Heading, Icon } from './Details'
 import { PortalError, weddingRequest, type Role } from './api'
 import './wedding.css'
 
@@ -36,12 +36,12 @@ function Login({ onLogin, message }: { onLogin: () => void; message: string }) {
     <section className="paper login">
       <Flourish />
       <h2>{title}</h2>
-      <p className="intro">{admin ? 'Sign in to manage guest arrivals.' : 'Enter the password shared with your invitation.'}</p>
+      <p className="intro">Sign in to manage guest arrivals.</p>
       <form onSubmit={submit}>
         <div className="password">
           <Icon name="lock" size={19} />
           <input required name="password" type={shown ? 'text' : 'password'} placeholder="Enter password"
-            aria-label={admin ? 'Management password' : 'Guest password'} autoComplete="current-password"
+            aria-label="Management password" autoComplete="current-password"
             onChange={() => setError('')} autoCapitalize="none" spellCheck={false} />
           <button type="button" onClick={() => setShown(!shown)} aria-label={shown ? 'Hide password' : 'Show password'}>
             <Icon name={shown ? 'hide' : 'show'} />
@@ -49,10 +49,10 @@ function Login({ onLogin, message }: { onLogin: () => void; message: string }) {
         </div>
         {(error || message) && <p role="alert">{error || message}</p>}
         <button className="primary" disabled={busy}>
-          {busy ? 'Signing in…' : admin ? 'Sign in' : 'Continue'}<Icon name="arrow" />
+          {busy ? 'Signing in…' : 'Sign in'}<Icon name="arrow" />
         </button>
       </form>
-      {admin ? <a className="text-button invitation" href="/weddingentry">Go to guest check-in</a> : <Invitation />}
+      <a className="text-button invitation" href="/weddingentry">Go to guest check-in</a>
     </section>
   )
 }
@@ -65,6 +65,7 @@ function Wedding() {
     setMessage('Your session has ended. Please sign in again.')
     setState('login')
   }, [])
+  const closed = useCallback(() => setState('closed'), [])
 
   useEffect(() => {
     if (state !== 'loading' && state !== 'open') return
@@ -75,8 +76,8 @@ function Wedding() {
         const session = await weddingRequest('session&role=' + role)
         if (disposed) return
         setOfflineMessage('')
-        if (state === 'loading') setState(session.authenticated ? 'open' : 'login')
-        else if (!session.authenticated) expired()
+        if (state === 'loading') setState(!admin || session.authenticated ? 'open' : 'login')
+        else if (admin && !session.authenticated) expired()
       } catch (error) {
         if (disposed) return
         if (error instanceof PortalError && error.status === 410) setState('closed')
@@ -111,8 +112,8 @@ function Wedding() {
   return (
     <main className={state === 'open' ? 'vineyard registering' : 'vineyard'}>
       <Heading />
-      {state === 'login' && <Login message={message} onLogin={() => setState('open')} />}
-      {state === 'open' && <GuestForm onExpired={expired} onSignOut={signOut} />}
+      {state === 'login' && admin && <Login message={message} onLogin={() => setState('open')} />}
+      {state === 'open' && <GuestForm onClosed={closed} />}
       {state === 'loading' && <p role="status" className="loading">Opening…</p>}
       {state === 'closed' && <section className="paper"><Flourish /><h2>Check-in has closed</h2>
         <p className="intro">Please contact the hospitality desk for assistance.</p></section>}

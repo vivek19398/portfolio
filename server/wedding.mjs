@@ -199,7 +199,6 @@ export function createWeddingDemo({ directory = demoDirectory, now = Date.now, c
   async function submit(req, res) {
     const entry = await readEntry(req)
     checkWindow()
-    ensure(authenticated(req, 'guest'), 401, 'Please sign in again.')
     if (cloud) ensure(entry.files.reduce((sum, f) => sum + f.length, 0) <= 2000000, 413, 'Use up to 2 MB per guest.')
     ensure(await store.save(entry), 409, 'This registration was already submitted with different details.')
     json(res, { id: entry.requestId })
@@ -219,12 +218,13 @@ export function createWeddingDemo({ directory = demoDirectory, now = Date.now, c
     const method = ['login', 'logout', 'submit'].includes(action) ? 'POST' : 'GET'
     ensure(req.method === method, 405, 'Unsupported request method.')
     if (action === 'session') {
-      const valid = Boolean(authenticated(req, params.get('role')))
+      const role = params.get('role')
+      const valid = role === 'guest' ? true : Boolean(authenticated(req, role))
       return json(res, { authenticated: valid, expiresAt: store.expiresAt })
     }
     if (action === 'login' || action === 'logout') return changeSession(req, res, action === 'login')
-    ensure(authenticated(req, action === 'submit' ? 'guest' : 'admin'), 401, 'Please sign in again.')
     if (action === 'submit') return upload(() => submit(req, res))
+    ensure(authenticated(req, 'admin'), 401, 'Please sign in again.')
     if (action === 'entries') return json(res, { entries: await store.entries() })
     ensure(action === 'document', 404, 'Unknown action.')
     const id = params.get('id')
