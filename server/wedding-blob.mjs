@@ -1,74 +1,165 @@
-import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
-import * as sdk from '@vercel/blob'
+import { createHash } from 'node:crypto'
 
-// One private object per adult. The encrypted directory entry lets the desk
-// list arrivals without fetching hundreds of ID files on each refresh.
-export function blobStore({ secret, credentials = {}, expires, now = Date.now, client = sdk }) {
-  const key = createHash('sha256').update('wedding-records-v1:' + secret).digest()
+// Match the simple private Vercel Blob connection pattern used in Bhabhi / Tulla:
+// let @vercel/blob use standard BLOB_READ_WRITE_TOKEN / BLOB_STORE_ID automatically,
+// and transparently support custom-prefixed Vercel Blob env vars when present.
+export function resolveBlobOptions(env = process.env) {
+  if (env.BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID) return {}
+  if (env.BLOB_READ_WRITE_TOKEN_READ_WRITE_TOKEN) {
+    return { token: env.BLOB_READ_WRITE_TOKEN_READ_WRITE_TOKEN }
+  }
+  if (env.BLOB_READ_WRITE_TOKEN_STORE_ID) {
+    return { storeId: env.BLOB_READ_WRITE_TOKEN_STORE_ID }
+  }
+  const entries = Object.entries(env).filter(([, value]) => typeof value === 'string' && value.trim())
+  const tokenMatch =
+    entries.find(([key, value]) => key.endsWith('_READ_WRITE_TOKEN') && value.startsWith('vercel_blob_rw_')) ||
+    entries.find(([key]) => /(WEDDING|BLOB).*_READ_WRITE_TOKEN$/i.test(key)) ||
+    entries.find(([key]) => key.endsWith('_READ_WRITE_TOKEN'))
+  if (tokenMatch) return { token: tokenMatch[1].trim() }
+  const storeMatch =
+    entries.find(([key, value]) => key.endsWith('_STORE_ID') && value.startsWith('store_')) ||
+    entries.find(([key]) => /(WEDDING|BLOB).*_STORE_ID$/i.test(key))
+  if (storeMatch) return { storeId: storeMatch[1].trim() }
+  return {}
+}
+
+export function blobSecretSeed(env = process.env) {
+  const resolved = resolveBlobOptions(env)
+  return resolved.token || resolved.storeId || env.BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID || ''
+}
+
+function fileContentType(bytes) {
+  return bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : 'application/pdf'
+}
+
+function computeDigest(fields, files) {
+  const hash = createHash('sha256').update(JSON.stringify([
+    fields.name, fields.date, fields.time, fields.idType,
+    fields.party, fields.partySize, fields.position,
+  ]))
+  for (const file of files) hash.update(String(file.length) + ':').update(file)
+  return hash.digest('hex')
+}
+
+// Simple private Vercel Blob store:
+// - Guest metadata JSON:  wedding-2026/<expires>/entries/<id>.json
+// - Guest ID documents:   wedding-2026/<expires>/files/<id>-0 (and -1)
+export function blobStore({ expires, env = process.env, now = Date.now, client, load = () => import('@vercel/blob') }) {
+  const getClient = () => (client ? Promise.resolve(client) : load())
   const prefix = 'wedding-2026/' + expires + '/'
-  function seal(data, context) {
-    const iv = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', key, iv)
-    cipher.setAAD(Buffer.from(context))
-    const bytes = Buffer.concat([cipher.update(data), cipher.final()])
-    return Buffer.concat([iv, cipher.getAuthTag(), bytes])
+  const entryPath = id => prefix + 'entries/' + id + '.json'
+  const filePath = (id, page) => prefix + 'files/' + id + '-' + page
+  const options = () => resolveBlobOptions(env)
+  const ttl = () => Math.max(1, Math.ceil((expires - now()) / 86400000))
+  const entryCache = new Map()
+
+  async function readEntryByPath(pathname) {
+    const cached = entryCache.get(pathname)
+    if (cached) return cached
+    const sdk = await getClient()
+    const result = await sdk.get(pathname, { ...options(), access: 'private', useCache: false })
+    if (!result || result.statusCode !== 200) return null
+    const row = await new Response(result.stream).json()
+    entryCache.set(pathname, row)
+    return row
   }
-  function open(data, context) {
-    const decoder = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
-    decoder.setAAD(Buffer.from(context))
-    decoder.setAuthTag(data.subarray(12, 28))
-    return Buffer.concat([decoder.update(data.subarray(28)), decoder.final()])
+
+  async function readEntry(id) {
+    return readEntryByPath(entryPath(id))
   }
-  const paths = new Map()
-  async function index(id = '') {
-    const records = new Map()
-    let cursor
-    do {
-      const result = await client.list({ ...credentials, prefix: prefix + id, cursor, limit: 1000 })
-      for (const { pathname, uploadedAt } of result.blobs) {
-        const [guestId, encoded] = pathname.slice(prefix.length).split('/')
-        const row = JSON.parse(open(Buffer.from(encoded, 'base64url'), guestId).toString())
-        if (!records.has(guestId)) records.set(guestId, {
-          ...row, id: guestId, createdAt: new Date(uploadedAt).toISOString(), pathname,
-        })
-      }
-      cursor = result.hasMore ? result.cursor : undefined
-    } while (cursor)
-    return [...records.values()]
-  }
+
   return {
     expiresAt: new Date(expires).toISOString(),
     isClosed: () => now() >= expires,
+
     async entries() {
-      const rows = await index()
-      paths.clear()
-      for (const row of rows) paths.set(row.id, row)
-      return rows.map(({ pathname, digest, split, ...row }) => row)
+      const sdk = await getClient()
+      const pathnames = []
+      let cursor
+      do {
+        const result = await sdk.list({
+          ...options(),
+          prefix: prefix + 'entries/',
+          limit: 1000,
+          ...(cursor ? { cursor } : {}),
+        })
+        for (const blob of result.blobs) {
+          if (blob.pathname.endsWith('.json')) pathnames.push(blob.pathname)
+        }
+        cursor = result.hasMore ? result.cursor : undefined
+      } while (cursor)
+
+      const rows = []
+      const batchSize = 12
+      for (let i = 0; i < pathnames.length; i += batchSize) {
+        const loaded = await Promise.all(pathnames.slice(i, i + batchSize).map(readEntryByPath))
+        for (const row of loaded) {
+          if (row) {
+            const { digest, ...publicRow } = row
+            rows.push(publicRow)
+          }
+        }
+      }
+      return rows
     },
+
     async save({ requestId, files, ...fields }) {
-      const bytes = Buffer.concat(files)
-      const row = { ...fields, files: files.length, split: files[0].length }
-      row.digest = createHash('sha256').update(JSON.stringify(row)).update(bytes).digest('hex')
-      const [old] = await index(requestId + '/')
-      if (old) return old.digest === row.digest
+      const sdk = await getClient()
+      const digest = computeDigest(fields, files)
+      const existing = await readEntry(requestId)
+      if (existing) return existing.digest === digest
+
       if (fields.position > 1) {
-        const [lead] = await index(fields.party + '/')
+        const lead = await readEntry(fields.party)
         if (!lead || lead.partySize !== fields.partySize || lead.position !== 1) return false
       }
-      const path = prefix + requestId + '/' + seal(JSON.stringify(row), requestId).toString('base64url')
-      await client.put(path, seal(bytes, path), {
-        ...credentials, access: 'private', addRandomSuffix: false, contentType: 'application/octet-stream',
-        ttlDays: Math.max(1, Math.ceil((expires - now()) / 86400000)),
-      })
+
+      const ttlDays = ttl()
+      await Promise.all(files.map((file, page) => sdk.put(filePath(requestId, page), file, {
+        ...options(),
+        access: 'private',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: fileContentType(file),
+        ttlDays,
+      })))
+
+      const record = {
+        id: requestId,
+        createdAt: new Date(now()).toISOString(),
+        ...fields,
+        files: files.length,
+        digest,
+      }
+      const pathname = entryPath(requestId)
+      try {
+        await sdk.put(pathname, JSON.stringify(record), {
+          ...options(),
+          access: 'private',
+          addRandomSuffix: false,
+          allowOverwrite: false,
+          contentType: 'application/json',
+          ttlDays,
+        })
+      } catch (error) {
+        const winner = await readEntry(requestId)
+        if (winner) return winner.digest === digest
+        throw error
+      }
+      entryCache.set(pathname, record)
       return true
     },
+
     async document(id, page) {
-      const row = paths.get(id) ?? (await index(id + '/'))[0]
-      if (!row || page >= row.files) return
-      const result = await client.get(row.pathname, { ...credentials, access: 'private', useCache: false })
-      if (result?.statusCode !== 200) return
-      const data = open(Buffer.from(await new Response(result.stream).arrayBuffer()), row.pathname)
-      return page ? data.subarray(row.split) : data.subarray(0, row.split)
+      const sdk = await getClient()
+      const result = await sdk.get(filePath(id, page), {
+        ...options(),
+        access: 'private',
+        useCache: false,
+      })
+      if (!result || result.statusCode !== 200) return undefined
+      return Buffer.from(await new Response(result.stream).arrayBuffer())
     },
   }
 }

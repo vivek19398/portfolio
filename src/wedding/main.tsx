@@ -60,6 +60,7 @@ function Login({ onLogin, message }: { onLogin: () => void; message: string }) {
 function Wedding() {
   const [state, setState] = useState<'loading' | 'login' | 'open' | 'closed' | 'offline'>('loading')
   const [message, setMessage] = useState('')
+  const [offlineMessage, setOfflineMessage] = useState('')
   const expired = useCallback(() => {
     setMessage('Your session has ended. Please sign in again.')
     setState('login')
@@ -73,12 +74,16 @@ function Wedding() {
       try {
         const session = await weddingRequest('session&role=' + role)
         if (disposed) return
+        setOfflineMessage('')
         if (state === 'loading') setState(session.authenticated ? 'open' : 'login')
         else if (!session.authenticated) expired()
       } catch (error) {
         if (disposed) return
         if (error instanceof PortalError && error.status === 410) setState('closed')
-        else if (state === 'loading' || admin) setState('offline')
+        else if (state === 'loading' || admin) {
+          setOfflineMessage(error instanceof PortalError ? error.message : '')
+          setState('offline')
+        }
       }
     }
     void check()
@@ -111,8 +116,8 @@ function Wedding() {
       {state === 'loading' && <p role="status" className="loading">Opening…</p>}
       {state === 'closed' && <section className="paper"><Flourish /><h2>Check-in has closed</h2>
         <p className="intro">Please contact the hospitality desk for assistance.</p></section>}
-      {state === 'offline' && <section className="paper"><Flourish /><h2>Demo unavailable</h2>
-        <p className="intro">Please check that the local server is running.</p>
+      {state === 'offline' && <section className="paper"><Flourish /><h2>Portal unavailable</h2>
+        <p className="intro">{offlineMessage || 'Please check your connection and try again.'}</p>
         <button className="primary" type="button" onClick={() => setState('loading')}>Try again</button></section>}
     </main>
   )

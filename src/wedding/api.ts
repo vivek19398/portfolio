@@ -27,7 +27,7 @@ export async function weddingRequest(action: string, body?: FormData | { role: R
     return data
   } catch (error) {
     if (error instanceof PortalError) throw error
-    throw new PortalError(0, 'Couldn’t reach the local demo. Check the connection and try again.')
+    throw new PortalError(0, 'Couldn’t reach the portal. Check your connection and try again.')
   } finally {
     window.clearTimeout(timer)
   }

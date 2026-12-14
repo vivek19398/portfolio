@@ -41,6 +41,9 @@ async function body(req, multipart = false) {
   const type = req.headers['content-type'] ?? ''
   const expected = multipart ? 'multipart/form-data' : 'application/json'
   ensure(type.split(';')[0].trim().toLowerCase() === expected, 400, 'Invalid request format.')
+  if (!multipart && req.readableEnded && req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    return req.body
+  }
   const limit = multipart ? 2 * fileLimit + 32768 : 2048
   const tooLarge = 'Request too large. Use files up to 4 MB each.'
   ensure(!(Number(req.headers['content-length']) > limit), 413, tooLarge)
@@ -188,7 +191,8 @@ export function createWeddingDemo({ directory = demoDirectory, now = Date.now, c
       } else sessions.set(token, { role, until: time + hour * 1000 })
     }
     sessions.delete(authenticated(req, role))
-    res.setHeader('Set-Cookie', cookie + '=' + token + '; HttpOnly; SameSite=Strict; Path=/api/wedding; Max-Age=' + (login ? hour : 0) + (cloud ? '; Secure' : ''))
+    const secure = Boolean(cloud && (req.headers['x-forwarded-proto'] ?? 'https') === 'https')
+    res.setHeader('Set-Cookie', cookie + '=' + token + '; HttpOnly; SameSite=Strict; Path=/api/wedding; Max-Age=' + (login ? hour : 0) + (secure ? '; Secure' : ''))
     json(res, { authenticated: login, expiresAt: store.expiresAt })
   }
 
@@ -203,7 +207,9 @@ export function createWeddingDemo({ directory = demoDirectory, now = Date.now, c
 
   async function handle(req, res) {
     if (cloud) {
-      ensure((!cloud.host || req.headers.host === cloud.host) && (!req.headers.origin || req.headers.origin === 'https://' + req.headers.host),
+      const reqHost = req.headers['x-forwarded-host'] || req.headers.host
+      const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http')
+      ensure((!cloud.host || reqHost === cloud.host) && (!req.headers.origin || req.headers.origin === proto + '://' + reqHost),
         403, 'Invalid portal address.')
       ensure(now() >= cloud.starts, 403, 'Registration has not opened yet.')
     } else checkOrigin(req)
@@ -248,8 +254,24 @@ export function createWeddingDemo({ directory = demoDirectory, now = Date.now, c
       req.resume()
       if (res.destroyed || res.headersSent) return
       const expected = error instanceof RequestError
-      res.statusCode = expected ? error.status : 500
-      json(res, { error: expected ? error.message : 'The demo could not complete this request. Please try again.' })
+      if (!expected) console.error('[wedding]', error)
+      const raw = String(error?.message || '')
+      let status = expected ? error.status : 500
+      let message = expected ? error.message : 'Could not complete this request. Please try again.'
+      if (!expected && cloud) {
+        if (/no token found|BLOB_READ_WRITE_TOKEN|BLOB_STORE_ID|No store/i.test(raw)) {
+          status = 503
+          message = 'Connect a private Vercel Blob store to this project in Production and redeploy.'
+        } else if (/public store|private store|private access|access must be/i.test(raw)) {
+          status = 503
+          message = 'A private Vercel Blob store is required.'
+        } else if (/unauthorized|forbidden|access denied|invalid token/i.test(raw)) {
+          status = 503
+          message = 'Private Vercel Blob authorization failed. Check the connected store in Vercel.'
+        }
+      }
+      res.statusCode = status
+      json(res, { error: message })
     })
   }
 

@@ -94,7 +94,7 @@ export function Desk({ onSignOut, onExpired }: DeskProps) {
   const [entries, setEntries] = useState<Entry[]>([])
   const [updated, setUpdated] = useState<Date | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [query, setQuery] = useState('')
   const [date, setDate] = useState('')
@@ -112,17 +112,19 @@ export function Desk({ onSignOut, onExpired }: DeskProps) {
     const controller = new AbortController()
     async function load() {
       setLoading(true)
-      setError(false)
+      setError('')
       try {
         const response = await fetch('/api/wedding?action=entries', { signal: controller.signal, cache: 'no-store' })
         if (response.status === 401 || response.status === 410) return onExpired()
-        if (!response.ok) throw new Error()
-        const data = await response.json()
-        if (!Array.isArray(data.entries)) throw new Error()
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(data.error || 'Couldn’t load the latest arrivals. Please refresh to try again.')
+        if (!Array.isArray(data.entries)) throw new Error('Couldn’t load the latest arrivals. Please refresh to try again.')
         setEntries(data.entries)
         setUpdated(new Date())
-      } catch {
-        if (!controller.signal.aborted) setError(true)
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error && err.message ? err.message : 'Couldn’t load the latest arrivals. Please refresh to try again.')
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -193,7 +195,7 @@ export function Desk({ onSignOut, onExpired }: DeskProps) {
             {Object.keys(order).map(label => <option key={label}>{label}</option>)}
           </select>
         </div>
-        {error && <p role="alert">Couldn’t load the latest arrivals. Please refresh to try again.</p>}
+        {error && <p role="alert">{error}</p>}
         <div className="desk-results" ref={results} tabIndex={-1}>
           <div className="desk-count" role="status">
             <span>{updated
