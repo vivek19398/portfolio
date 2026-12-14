@@ -31,15 +31,15 @@ Set WEDDING_BURST=1 for 400 parallel requests per phase. Logins start in waves o
 
 ## Vercel preparation (unverified against live storage)
 
-The local Vite demo continues to use SQLite. The separate Vercel function in `api/wedding.js` requires a connected **private** Blob store. Keep cloud testing on fictional data until the store, hosting limits, authentication and cleanup have been verified.
+The local Vite demo continues to use SQLite. The separate Vercel function in `api/wedding.js` requires only a connected **private** Blob store. The wedding variables below are optional overrides. Keep cloud testing on fictional data until the store, hosting limits, authentication and cleanup have been verified.
 
 Use the project's server-side environment variables, never a VITE_ prefix.
 
 - Connect the store with Vercel OIDC and BLOB_STORE_ID. The handler also accepts BLOB_READ_WRITE_TOKEN_STORE_ID for a connection with a custom prefix. Revoke exposed static credentials in Vercel.
 - WEDDING_HOST is the exact hostname, without scheme or path.
-- WEDDING_START is an ISO timestamp including timezone. The site accepts requests for seven days starting then. Changing the start also changes the record namespace.
-- WEDDING_SECRET is a unique random secret of at least 32 characters. Keep it stable and private. Losing it prevents recovery of the encrypted records.
-- WEDDING_GUEST_CODE and WEDDING_ADMIN_CODE are separate server-side codes. Never use the demo admin password for real IDs. Restrict staff access before going live. Sessions are signed and last an hour. Logout removes the local cookie. Login throttling is per function instance.
+- WEDDING_START defaults to midnight IST on 14 December 2026. Override with an ISO timestamp including timezone. The site accepts requests for seven days starting then. Changing the start also changes the record namespace.
+- By default a random key is created once in the private store. For independent key storage set WEDDING_SECRET before first use to a unique random secret of at least 32 characters. Keep it stable and private. Losing it prevents recovery of the encrypted records.
+- WEDDING_GUEST_CODE and WEDDING_ADMIN_CODE override the built-in server-side password hashes. Never use the demo admin password for real IDs. Restrict staff access before going live. Sessions are signed and last an hour. Logout removes the local cookie. Login throttling is per function instance.
 
 Each guest uses one private encrypted object, with a combined upload limit of 2 MB. The desk reads the encrypted metadata from a listing. Access closes at the cutoff. The storage lifetime rounds the remaining time up to whole days, so deletion can lag the cutoff. Verify removal separately. No copy of the local database is uploaded.
 

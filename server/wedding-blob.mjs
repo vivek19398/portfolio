@@ -3,7 +3,7 @@ import * as sdk from '@vercel/blob'
 
 // One private object per adult. The encrypted directory entry lets the desk
 // list arrivals without fetching hundreds of ID files on each refresh.
-export function blobStore({ secret, storeId, expires, now = Date.now, client = sdk }) {
+export function blobStore({ secret, credentials = {}, expires, now = Date.now, client = sdk }) {
   const key = createHash('sha256').update('wedding-records-v1:' + secret).digest()
   const prefix = 'wedding-2026/' + expires + '/'
   function seal(data, context) {
@@ -24,7 +24,7 @@ export function blobStore({ secret, storeId, expires, now = Date.now, client = s
     const records = new Map()
     let cursor
     do {
-      const result = await client.list({ storeId, prefix: prefix + id, cursor, limit: 1000 })
+      const result = await client.list({ ...credentials, prefix: prefix + id, cursor, limit: 1000 })
       for (const { pathname, uploadedAt } of result.blobs) {
         const [guestId, encoded] = pathname.slice(prefix.length).split('/')
         const row = JSON.parse(open(Buffer.from(encoded, 'base64url'), guestId).toString())
@@ -57,7 +57,7 @@ export function blobStore({ secret, storeId, expires, now = Date.now, client = s
       }
       const path = prefix + requestId + '/' + seal(JSON.stringify(row), requestId).toString('base64url')
       await client.put(path, seal(bytes, path), {
-        storeId, access: 'private', addRandomSuffix: false, contentType: 'application/octet-stream',
+        ...credentials, access: 'private', addRandomSuffix: false, contentType: 'application/octet-stream',
         ttlDays: Math.max(1, Math.ceil((expires - now()) / 86400000)),
       })
       return true
@@ -65,7 +65,7 @@ export function blobStore({ secret, storeId, expires, now = Date.now, client = s
     async document(id, page) {
       const row = paths.get(id) ?? (await index(id + '/'))[0]
       if (!row || page >= row.files) return
-      const result = await client.get(row.pathname, { storeId, access: 'private', useCache: false })
+      const result = await client.get(row.pathname, { ...credentials, access: 'private', useCache: false })
       if (result?.statusCode !== 200) return
       const data = open(Buffer.from(await new Response(result.stream).arrayBuffer()), row.pathname)
       return page ? data.subarray(row.split) : data.subarray(0, row.split)

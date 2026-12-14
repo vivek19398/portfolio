@@ -164,7 +164,7 @@ export function createWeddingDemo({ directory = demoDirectory, now = Date.now, c
           attempts.set(key, bucket)
         }
         ensure(bucket.failures < 10, 429, 'Too many attempts. Please wait a minute and try again.')
-        if (cloud) {
+        if (cloud?.[role]) {
           if (sign(password) !== sign(cloud[role])) {
             bucket.failures++
             throw new RequestError(401, 'Incorrect password. Please try again.')
@@ -203,7 +203,7 @@ export function createWeddingDemo({ directory = demoDirectory, now = Date.now, c
 
   async function handle(req, res) {
     if (cloud) {
-      ensure(req.headers.host === cloud.host && (!req.headers.origin || req.headers.origin === 'https://' + cloud.host),
+      ensure((!cloud.host || req.headers.host === cloud.host) && (!req.headers.origin || req.headers.origin === 'https://' + req.headers.host),
         403, 'Invalid portal address.')
       ensure(now() >= cloud.starts, 403, 'Registration has not opened yet.')
     } else checkOrigin(req)
